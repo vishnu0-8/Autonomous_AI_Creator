@@ -126,27 +126,33 @@
 ##
 ##   - task: "POST /api/agent/init"
 ##     implemented: true
-##     working: "NA"
+##     working: true
 ##     file: "app/api/[[...path]]/route.ts, lib/agent/persona.ts"
 ##     stuck_count: 0
 ##     priority: "high"
-##     needs_retesting: true
+##     needs_retesting: false
 ##     status_history:
 ##         -working: "NA"
 ##         -agent: "main"
 ##         -comment: "Idempotently creates the default 'Axon' persona row in persona_config (if none exists) and logs an agent_runs record (status running -> succeeded/failed). Returns { status, persona, run_id, checks }. BLOCKED on testing until the Supabase SQL migration (supabase/migrations/0001_init_schema.sql) has been run by the user in their Supabase SQL Editor - tables do not exist yet, endpoint will currently return 500 'relation does not exist'. Ready to test once schema is created."
+##         -working: true
+##         -agent: "testing"
+##         -comment: "✅ FULLY TESTED AND WORKING. Tested POST /api/agent/init twice to verify idempotency. First call: Successfully created Axon persona (id: 29eb2156-9acd-4592-9cef-902459035452, created_at: 2026-08-07T18:42:22.302249+00:00) and returned correct JSON structure with status='initialized', persona object with all required fields (name='Axon', tagline='Autonomous AI Technology Correspondent', 6 topics, publish_platform='internal_dashboard', min_relevance_score=60, min_novelty_score=50, is_active=true), run_id (7145a3e4-f341-4541-91d7-123cbc84e80c), and checks (supabase='connected', tavily='configured', llm='configured'). Second call: IDEMPOTENCY VERIFIED - persona.id and created_at are IDENTICAL to first call (no duplicate persona_config rows created), but run_id is different (1d167041-9acf-443b-977c-a809a10434ef), confirming each call creates a new agent_runs log entry as expected. No sensitive values leaked in responses. All validation checks passed."
 ##
 ##   - task: "GET /api/agent/status"
 ##     implemented: true
-##     working: "NA"
+##     working: true
 ##     file: "app/api/[[...path]]/route.ts, lib/agent/persona.ts"
 ##     stuck_count: 0
 ##     priority: "high"
-##     needs_retesting: true
+##     needs_retesting: false
 ##     status_history:
 ##         -working: "NA"
 ##         -agent: "main"
 ##         -comment: "Read-only snapshot: persona, last agent_runs entry, live counts of news_items/generated_posts, and integration health checks (supabase/tavily/llm). Same blocker as above - needs schema to exist in Supabase first."
+##         -working: true
+##         -agent: "testing"
+##         -comment: "✅ FULLY TESTED AND WORKING. Tested GET /api/agent/status both before and after initialization. Before init: Correctly returned initialized=false, persona=null, last_run=null, stats={news_discovered:0, posts_published:0}, checks={supabase:'connected', tavily:'configured', llm:'configured'}. After init: Correctly returned initialized=true with full persona object (matching the persona created by POST /api/agent/init), last_run object showing most recent agent_runs entry (id: 1d167041-9acf-443b-977c-a809a10434ef, run_type='init', status='succeeded', with started_at and finished_at timestamps), stats with correct counts, and same checks. All required fields present and validated. No sensitive values leaked. Gracefully handles both states (before/after initialization)."
 
 ## frontend:
 ##   - task: "Dashboard shell UI (Axon persona, status cards, Initialize Agent button)"
@@ -164,7 +170,7 @@
 ## metadata:
 ##   created_by: "main_agent"
 ##   version: "1.0"
-##   test_sequence: 1
+##   test_sequence: 2
 ##   run_ui: false
 
 ## test_plan:
@@ -178,3 +184,5 @@
 ## agent_communication:
 ##     -agent: "main"
 ##     -message: "Scaffolded Autonomous AI Creator (Axon): TypeScript conversion, Supabase admin client, env vars (Supabase/Tavily/Emergent LLM key), full architecture docs (ARCHITECTURE.md), SQL migration file, and POST /api/agent/init + GET /api/agent/status endpoints + dashboard UI. BLOCKER: user must run supabase/migrations/0001_init_schema.sql in their Supabase SQL Editor before backend testing can succeed (tables do not exist yet - confirmed via live logs showing 'table not found' errors, which proves the Supabase connection itself works correctly)."
+##     -agent: "testing"
+##     -message: "✅ BACKEND TESTING COMPLETE - ALL TESTS PASSED (5/5). Both POST /api/agent/init and GET /api/agent/status endpoints are fully functional. Key validations: (1) POST /api/agent/init idempotency verified - persona.id and created_at remain identical across multiple calls, only run_id changes; (2) GET /api/agent/status gracefully handles both pre-init (initialized=false) and post-init (initialized=true) states; (3) All persona fields validated (name, tagline, bio, tone, 6 topics, publish_platform, min_relevance_score=60, min_novelty_score=50, is_active=true); (4) System checks confirmed: supabase='connected', tavily='configured', llm='configured'; (5) 404 handling works correctly for non-existent routes; (6) No sensitive values (SUPABASE_SERVICE_ROLE_KEY, TAVILY_API_KEY, EMERGENT_LLM_KEY) leaked in any response. Supabase schema migration was successfully applied by user - all tables accessible. Backend is production-ready."
