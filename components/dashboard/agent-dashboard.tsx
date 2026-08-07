@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import type { FC, ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -34,6 +35,25 @@ import {
   SystemHealthPills,
   TimelineTab,
 } from '@/components/dashboard/overview-panels';
+
+// The shadcn/ui Tabs primitives (components/ui/tabs.jsx) are plain JS forwardRef
+// components with no explicit prop types, so TypeScript infers their props as
+// `IntrinsicAttributes & RefAttributes<...>` with no `children`. Re-typing them
+// here (consumer-side only) fixes the build without touching that shared file.
+const TypedTabs = Tabs as FC<{ defaultValue?: string; className?: string; children?: ReactNode }>;
+const TypedTabsList = TabsList as FC<{ className?: string; children?: ReactNode }>;
+const TypedTabsTrigger = TabsTrigger as FC<{ value: string; className?: string; children?: ReactNode }>;
+const TypedTabsContent = TabsContent as FC<{ value: string; className?: string; children?: ReactNode }>;
+const TypedButton = Button as FC<{
+  size?: string;
+  variant?: string;
+  className?: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  children?: ReactNode;
+}>;
+const TypedCard = Card as FC<{ className?: string; children?: ReactNode }>;
+const TypedCardContent = CardContent as FC<{ className?: string; children?: ReactNode }>;
 
 const REFRESH_INTERVAL_MS = 30_000;
 
@@ -171,18 +191,18 @@ export default function AgentDashboard() {
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             {!loadingStatus && !agentStatus?.initialized && (
-              <Button size="lg" className="gap-2" onClick={handleInit} disabled={initializing}>
+              <TypedButton size="lg" className="gap-2" onClick={handleInit} disabled={initializing}>
                 {initializing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
                 {initializing ? 'Initializing\u2026' : 'Initialize Agent'}
-              </Button>
+              </TypedButton>
             )}
-            <Button size="lg" variant="secondary" className="gap-2" onClick={handleRun} disabled={running}>
+            <TypedButton size="lg" variant="secondary" className="gap-2" onClick={handleRun} disabled={running}>
               {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
               {running ? 'Running\u2026' : 'Run Agent Now'}
-            </Button>
-            <Button size="sm" variant="ghost" className="gap-2 text-muted-foreground" onClick={loadOverview}>
+            </TypedButton>
+            <TypedButton size="sm" variant="ghost" className="gap-2 text-muted-foreground" onClick={loadOverview}>
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
-            </Button>
+            </TypedButton>
           </div>
         </section>
 
@@ -192,8 +212,8 @@ export default function AgentDashboard() {
             <ErrorState message={overviewError} />
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Card className="border-border/60 bg-card/50 backdrop-blur">
-                <CardContent className="p-4">
+              <TypedCard className="border-border/60 bg-card/50 backdrop-blur">
+                <TypedCardContent className="p-4">
                   <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
                     <Activity className="h-3.5 w-3.5" /> Scheduler
                   </div>
@@ -207,8 +227,8 @@ export default function AgentDashboard() {
                   ) : (
                     <p className="text-xs text-muted-foreground">Starting up\u2026</p>
                   )}
-                </CardContent>
-              </Card>
+                </TypedCardContent>
+              </TypedCard>
               <StatCard icon={Search} label="Topics pending" value={overview?.discovery.pending ?? 0} />
               <StatCard
                 icon={Gavel}
@@ -222,24 +242,24 @@ export default function AgentDashboard() {
 
         {/* Detail tabs */}
         <section className="mx-auto mt-10 max-w-4xl">
-          <Tabs defaultValue="feed">
-            <TabsList className="grid w-full grid-cols-5">
-              <TabsTrigger value="feed" className="gap-1.5 text-xs">
+          <TypedTabs defaultValue="feed">
+            <TypedTabsList className="grid w-full grid-cols-5">
+              <TypedTabsTrigger value="feed" className="gap-1.5 text-xs">
                 <Rss className="h-3.5 w-3.5" /> Feed
-              </TabsTrigger>
-              <TabsTrigger value="discovery" className="gap-1.5 text-xs">
+              </TypedTabsTrigger>
+              <TypedTabsTrigger value="discovery" className="gap-1.5 text-xs">
                 <Search className="h-3.5 w-3.5" /> Discovery
-              </TabsTrigger>
-              <TabsTrigger value="editorial" className="gap-1.5 text-xs">
+              </TypedTabsTrigger>
+              <TypedTabsTrigger value="editorial" className="gap-1.5 text-xs">
                 <Gavel className="h-3.5 w-3.5" /> Editorial
-              </TabsTrigger>
-              <TabsTrigger value="memory" className="gap-1.5 text-xs">
+              </TypedTabsTrigger>
+              <TypedTabsTrigger value="memory" className="gap-1.5 text-xs">
                 <Brain className="h-3.5 w-3.5" /> Memory
-              </TabsTrigger>
-              <TabsTrigger value="activity" className="gap-1.5 text-xs">
+              </TypedTabsTrigger>
+              <TypedTabsTrigger value="activity" className="gap-1.5 text-xs">
                 <Activity className="h-3.5 w-3.5" /> Activity
-              </TabsTrigger>
-            </TabsList>
+              </TypedTabsTrigger>
+            </TypedTabsList>
 
             <div className="mt-4">
               {loadingOverview ? (
@@ -249,26 +269,26 @@ export default function AgentDashboard() {
               ) : (
                 overview && (
                   <>
-                    <TabsContent value="feed">
+                    <TypedTabsContent value="feed">
                       <FeedTab posts={overview.latestPosts} />
-                    </TabsContent>
-                    <TabsContent value="discovery">
+                    </TypedTabsContent>
+                    <TypedTabsContent value="discovery">
                       <DiscoveryTab discovery={overview.discovery} />
-                    </TabsContent>
-                    <TabsContent value="editorial">
+                    </TypedTabsContent>
+                    <TypedTabsContent value="editorial">
                       <EditorialTab editorial={overview.editorial} />
-                    </TabsContent>
-                    <TabsContent value="memory">
+                    </TypedTabsContent>
+                    <TypedTabsContent value="memory">
                       <MemoryTab memory={overview.memory} />
-                    </TabsContent>
-                    <TabsContent value="activity">
+                    </TypedTabsContent>
+                    <TypedTabsContent value="activity">
                       <TimelineTab timeline={overview.timeline} />
-                    </TabsContent>
+                    </TypedTabsContent>
                   </>
                 )
               )}
             </div>
-          </Tabs>
+          </TypedTabs>
         </section>
 
         <footer className="mx-auto mt-12 max-w-4xl pb-6 text-center text-xs text-muted-foreground/60">
