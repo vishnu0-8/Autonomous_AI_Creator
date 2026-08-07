@@ -120,9 +120,9 @@ See `.env.example` for the full annotated list.
 | GET    | `/api/`               | DONE    | Liveness check |
 | POST   | `/api/agent/init`     | **DONE**    | Idempotently creates the persona (if absent) and logs an `agent_runs` row. Returns persona + integration health checks. |
 | GET    | `/api/agent/status`   | **DONE**    | Read-only dashboard snapshot: persona, last run, live counters, integration health. |
-| POST   | `/api/agent/run`      | NEXT    | Executes one full discover -> evaluate -> generate -> publish cycle. Protected by `CRON_SECRET`. |
+| POST   | `/api/agent/run`      | **DONE**    | Executes one full discover -> evaluate -> generate -> publish cycle. |
 | GET    | `/api/news`           | NEXT    | Paginated list of discovered news items. |
-| GET    | `/api/posts`          | NEXT    | Paginated list of published briefings (feeds the dashboard feed). |
+| GET    | `/api/posts`          | **DONE**    | Paginated list of published briefings (feeds the dashboard feed). |
 
 ### `POST /api/agent/init` — implemented now
 **Response 200**
@@ -201,8 +201,8 @@ serverless invocation times out mid-cycle.
 
 - [x] TypeScript scaffold, Supabase client, env config, `ARCHITECTURE.md`
 - [x] `POST /api/agent/init`, `GET /api/agent/status`, dashboard shell
-- [ ] `lib/agent/discover.ts` (Tavily) + `lib/llm/claude.ts` (Emergent/Claude wrapper)
-- [ ] `lib/agent/evaluate.ts` + `lib/agent/generate.ts`
-- [ ] `POST /api/agent/run` (full cycle) + `GET /api/posts` (feed data)
-- [ ] Dashboard feed rendering real published briefings
-- [ ] `vercel.json` Cron config for hands-off autonomous operation
+- [x] `lib/agent/discover.ts` (Tavily) + `lib/llm/claude.ts` (Emergent/Claude wrapper)
+- [x] `lib/agent/evaluate.ts` + `lib/agent/generate.ts`
+- [x] `POST /api/agent/run` (full cycle) + `GET /api/posts` (feed data)
+- [x] Dashboard feed rendering real published briefings + "Run Agent Now" button
+- [x] `vercel.json` Cron config for hands-off autonomous operation (every 6h; add `CRON_SECRET` header verification before production launch)

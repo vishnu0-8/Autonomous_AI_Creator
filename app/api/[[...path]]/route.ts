@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { ensurePersona, getActivePersona } from '@/lib/agent/persona';
+import { runFullCycle } from '@/lib/agent/orchestrator';
 import type { AgentRun, SystemChecks } from '@/lib/types';
 
 function handleCORS(response: NextResponse) {
@@ -116,6 +117,47 @@ async function handleAgentStatus() {
   );
 }
 
+// POST /api/agent/run
+// Executes one full discover -> evaluate -> generate -> publish cycle using Tavily + Claude
+// Sonnet 4.5, then returns a summary. Safe to call repeatedly: already-seen URLs are skipped,
+// so a second run in quick succession simply produces zero new discoveries.
+async function handleAgentRun() {
+  try {
+    const result = await runFullCycle();
+    return handleCORS(
+      NextResponse.json({
+        status: 'completed',
+        ...result,
+      })
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Agent run failed';
+    console.error('Agent run failed:', err);
+    return handleCORS(NextResponse.json({ error: 'Agent run failed', details: message }, { status: 500 }));
+  }
+}
+
+// GET /api/posts
+// Paginated list of published briefings, newest first, for the dashboard feed.
+async function handlePosts(request: NextRequest) {
+  const supabase = getSupabaseAdmin();
+  const limitParam = request.nextUrl.searchParams.get('limit');
+  const limit = Math.min(Math.max(Number(limitParam) || 20, 1), 100);
+
+  const { data, error } = await supabase
+    .from('generated_posts')
+    .select('*')
+    .eq('status', 'published')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    return handleCORS(NextResponse.json({ error: 'Failed to load posts', details: error.message }, { status: 500 }));
+  }
+
+  return handleCORS(NextResponse.json({ posts: data ?? [] }));
+}
+
 async function handleRoute(request: NextRequest, { params }: { params: Promise<{ path?: string[] }> }) {
   const { path = [] } = await params;
   const route = `/${path.join('/')}`;
@@ -132,6 +174,14 @@ async function handleRoute(request: NextRequest, { params }: { params: Promise<{
 
     if (route === '/agent/status' && method === 'GET') {
       return await handleAgentStatus();
+    }
+
+    if (route === '/agent/run' && method === 'POST') {
+      return await handleAgentRun();
+    }
+
+    if (route === '/posts' && method === 'GET') {
+      return await handlePosts(request);
     }
 
     return handleCORS(NextResponse.json({ error: `Route ${route} not found` }, { status: 404 }));

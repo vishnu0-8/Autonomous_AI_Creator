@@ -104,3 +104,16 @@ export interface AgentInitResponse {
   run_id: string;
   checks: SystemChecks;
 }
+
+export interface AgentRunResponse {
+  status: 'completed';
+  run_id: string;
+  discovered: number;
+  evaluated: number;
+  published: number;
+  posts: Array<{ title: string; body: string; source_url: string }>;
+}
+
+export interface PostsListResponse {
+  posts: GeneratedPost[];
+}

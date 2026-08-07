@@ -7,13 +7,15 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { StatusPill } from '@/components/dashboard/status-pill';
-import { Database, Search, Sparkles, Rss, Zap, Loader2, Activity, Clock } from 'lucide-react';
-import type { AgentStatusResponse, AgentInitResponse } from '@/lib/types';
+import { Database, Search, Sparkles, Rss, Zap, Loader2, Activity, Clock, PlayCircle } from 'lucide-react';
+import type { AgentStatusResponse, AgentInitResponse, AgentRunResponse, GeneratedPost } from '@/lib/types';
 
 export default function AgentDashboard() {
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [initializing, setInitializing] = useState(false);
+  const [running, setRunning] = useState(false);
   const [data, setData] = useState<AgentStatusResponse | null>(null);
+  const [posts, setPosts] = useState<GeneratedPost[]>([]);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -27,9 +29,20 @@ export default function AgentDashboard() {
     }
   }, []);
 
+  const loadPosts = useCallback(async () => {
+    try {
+      const res = await fetch('/api/posts?limit=20');
+      const json = (await res.json()) as { posts?: GeneratedPost[] };
+      setPosts(json.posts ?? []);
+    } catch (e) {
+      console.error('Failed to load posts', e);
+    }
+  }, []);
+
   useEffect(() => {
     loadStatus();
-  }, [loadStatus]);
+    loadPosts();
+  }, [loadStatus, loadPosts]);
 
   async function handleInit() {
     setInitializing(true);
@@ -50,6 +63,35 @@ export default function AgentDashboard() {
       toast.error('Initialization failed', { description: e instanceof Error ? e.message : String(e) });
     } finally {
       setInitializing(false);
+    }
+  }
+
+  async function handleRun() {
+    setRunning(true);
+    try {
+      const res = await fetch('/api/agent/run', { method: 'POST' });
+      const json = (await res.json()) as AgentRunResponse & { error?: string; details?: string };
+
+      if (!res.ok) {
+        toast.error(json.error || 'Agent run failed', { description: json.details });
+        return;
+      }
+
+      if (json.published > 0) {
+        toast.success(`Published ${json.published} new briefing${json.published === 1 ? '' : 's'}`, {
+          description: `Discovered ${json.discovered} new item(s) this cycle.`,
+        });
+      } else {
+        toast.info('Run complete \u2014 nothing new to publish', {
+          description: `Discovered ${json.discovered} new item(s), none cleared the publish threshold.`,
+        });
+      }
+
+      await Promise.all([loadStatus(), loadPosts()]);
+    } catch (e) {
+      toast.error('Agent run failed', { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setRunning(false);
     }
   }
 
@@ -136,11 +178,17 @@ export default function AgentDashboard() {
         {persona && (
           <section className="mx-auto mt-10 max-w-3xl">
             <Card className="border-border/60 bg-card/50 backdrop-blur">
-              <CardHeader>
-                <CardTitle className="text-lg">
-                  {persona.name} <span className="font-normal text-muted-foreground">· {persona.tagline}</span>
-                </CardTitle>
-                <CardDescription>{persona.bio}</CardDescription>
+              <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
+                <div>
+                  <CardTitle className="text-lg">
+                    {persona.name} <span className="font-normal text-muted-foreground">· {persona.tagline}</span>
+                  </CardTitle>
+                  <CardDescription className="mt-1.5">{persona.bio}</CardDescription>
+                </div>
+                <Button size="sm" variant="secondary" className="shrink-0 gap-2" onClick={handleRun} disabled={running}>
+                  {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
+                  {running ? 'Running…' : 'Run Agent Now'}
+                </Button>
               </CardHeader>
               <CardContent>
                 <div className="flex flex-wrap gap-2">
@@ -176,18 +224,36 @@ export default function AgentDashboard() {
 
         <section className="mx-auto mt-10 max-w-3xl">
           <div className="mb-3 flex items-center gap-2 text-sm font-medium text-muted-foreground">
-            <Rss className="h-4 w-4" /> Published Briefings
+            <Rss className="h-4 w-4" /> Published Briefings {posts.length > 0 && `(${posts.length})`}
           </div>
-          <Card className="border-dashed border-border/60 bg-card/30">
-            <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-              <Rss className="h-8 w-8 text-muted-foreground/50" />
-              <p className="text-sm text-muted-foreground">
-                {persona
-                  ? 'No briefings published yet. The discovery-and-publish pipeline is next.'
-                  : 'Initialize the agent to get started.'}
-              </p>
-            </CardContent>
-          </Card>
+          {posts.length > 0 ? (
+            <div className="space-y-3">
+              {posts.map((post) => (
+                <Card key={post.id} className="border-border/60 bg-card/50 backdrop-blur">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base">{post.title}</CardTitle>
+                    <CardDescription className="text-xs">
+                      {new Date(post.created_at).toLocaleString()}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="whitespace-pre-wrap text-sm text-muted-foreground">{post.body}</p>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <Card className="border-dashed border-border/60 bg-card/30">
+              <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                <Rss className="h-8 w-8 text-muted-foreground/50" />
+                <p className="text-sm text-muted-foreground">
+                  {persona
+                    ? 'No briefings published yet. Click "Run Agent Now" to start a discovery cycle.'
+                    : 'Initialize the agent to get started.'}
+                </p>
+              </CardContent>
+            </Card>
+          )}
         </section>
       </div>
     </main>
