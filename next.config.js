@@ -7,8 +7,8 @@ const nextConfig = {
     ],
   },
   // Renamed from experimental.serverComponentsExternalPackages in Next 15
-  serverExternalPackages: ['mongodb'],
-  webpack(config, { dev }) {
+  serverExternalPackages: ['mongodb', '@tavily/core', 'rss-parser', 'emergentintegrations'],
+  webpack(config, { dev, isServer }) {
     if (dev) {
       // Reduce CPU/memory from file watching
       config.watchOptions = {
@@ -16,6 +16,16 @@ const nextConfig = {
         aggregateTimeout: 300, // wait before rebuilding
         ignored: ['**/node_modules'],
       };
+    }
+    if (isServer) {
+      // Force these (and their transitive deps) to be require()'d natively by Node at runtime
+      // instead of webpack-bundled. serverExternalPackages alone doesn't cover the instrumentation.ts
+      // compilation pass for nested deps like rss-parser -> xml2js -> sax, which need real Node
+      // core modules (http/https/stream/timers) that webpack's bundler fails to resolve for them.
+      const extraExternals = ['@tavily/core', 'rss-parser', 'xml2js', 'sax', 'emergentintegrations'];
+      const existing = config.externals;
+      const existingArray = Array.isArray(existing) ? existing : existing ? [existing] : [];
+      config.externals = [...existingArray, ...extraExternals];
     }
     return config;
   },

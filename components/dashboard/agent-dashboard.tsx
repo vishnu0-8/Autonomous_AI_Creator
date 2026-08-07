@@ -5,23 +5,53 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { StatusPill } from '@/components/dashboard/status-pill';
-import { Database, Search, Sparkles, Rss, Zap, Loader2, Activity, Clock, PlayCircle } from 'lucide-react';
-import type { AgentStatusResponse, AgentInitResponse, AgentRunResponse, GeneratedPost } from '@/lib/types';
+import {
+  Zap,
+  Loader2,
+  Activity,
+  PlayCircle,
+  Rss,
+  Search,
+  Gavel,
+  Brain,
+  RefreshCw,
+} from 'lucide-react';
+import type { AgentInitResponse, AgentRunResponse, AgentStatusResponse } from '@/lib/types';
+import type { DashboardOverview } from '@/components/dashboard/dashboard-types';
+import { timeAgo, timeUntil } from '@/components/dashboard/dashboard-types';
+import {
+  AnimatedCard,
+  CardSkeleton,
+  DiscoveryTab,
+  EditorialTab,
+  ErrorState,
+  FeedTab,
+  MemoryTab,
+  PersonaHero,
+  StatCard,
+  SystemHealthPills,
+  TimelineTab,
+} from '@/components/dashboard/overview-panels';
+
+const REFRESH_INTERVAL_MS = 30_000;
 
 export default function AgentDashboard() {
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [initializing, setInitializing] = useState(false);
   const [running, setRunning] = useState(false);
-  const [data, setData] = useState<AgentStatusResponse | null>(null);
-  const [posts, setPosts] = useState<GeneratedPost[]>([]);
 
-  const loadStatus = useCallback(async () => {
+  const [agentStatus, setAgentStatus] = useState<AgentStatusResponse | null>(null);
+  const [overview, setOverview] = useState<DashboardOverview | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState(true);
+
+  const loadAgentStatus = useCallback(async () => {
     try {
       const res = await fetch('/api/agent/status');
       const json = (await res.json()) as AgentStatusResponse;
-      setData(json);
+      setAgentStatus(json);
     } catch (e) {
       console.error('Failed to load agent status', e);
     } finally {
@@ -29,20 +59,34 @@ export default function AgentDashboard() {
     }
   }, []);
 
-  const loadPosts = useCallback(async () => {
+  const loadOverview = useCallback(async () => {
     try {
-      const res = await fetch('/api/posts?limit=20');
-      const json = (await res.json()) as { posts?: GeneratedPost[] };
-      setPosts(json.posts ?? []);
+      const res = await fetch('/api/dashboard/overview');
+      const json = await res.json();
+      if (!res.ok) {
+        setOverviewError(json.error || 'Failed to load dashboard data');
+        return;
+      }
+      setOverview(json as DashboardOverview);
+      setOverviewError(null);
     } catch (e) {
-      console.error('Failed to load posts', e);
+      setOverviewError(e instanceof Error ? e.message : 'Failed to load dashboard data');
+    } finally {
+      setLoadingOverview(false);
     }
   }, []);
 
   useEffect(() => {
-    loadStatus();
-    loadPosts();
-  }, [loadStatus, loadPosts]);
+    loadAgentStatus();
+    loadOverview();
+
+    const interval = setInterval(() => {
+      loadAgentStatus();
+      loadOverview();
+    }, REFRESH_INTERVAL_MS);
+
+    return () => clearInterval(interval);
+  }, [loadAgentStatus, loadOverview]);
 
   async function handleInit() {
     setInitializing(true);
@@ -55,10 +99,8 @@ export default function AgentDashboard() {
         return;
       }
 
-      toast.success(`${json.persona.name} is now online`, {
-        description: 'Persona initialized successfully.',
-      });
-      await loadStatus();
+      toast.success(`${json.persona.name} is now online`, { description: 'Persona initialized successfully.' });
+      await loadAgentStatus();
     } catch (e) {
       toast.error('Initialization failed', { description: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -87,7 +129,7 @@ export default function AgentDashboard() {
         });
       }
 
-      await Promise.all([loadStatus(), loadPosts()]);
+      await Promise.all([loadAgentStatus(), loadOverview()]);
     } catch (e) {
       toast.error('Agent run failed', { description: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -95,17 +137,17 @@ export default function AgentDashboard() {
     }
   }
 
-  const checks = data?.checks;
-  const persona = data?.persona;
+  const scheduler = overview?.scheduler;
 
   return (
     <main className="relative min-h-screen overflow-hidden bg-background text-foreground">
       <div className="pointer-events-none absolute inset-0 -z-10">
-        <div className="absolute left-1/2 top-[-10%] h-[500px] w-[800px] -translate-x-1/2 rounded-full bg-gradient-to-r from-indigo-600/20 via-purple-600/20 to-fuchsia-600/20 blur-3xl" />
+        <div className="absolute left-1/2 top-[-10%] h-[500px] w-[900px] -translate-x-1/2 rounded-full bg-gradient-to-r from-indigo-600/20 via-purple-600/20 to-fuchsia-600/20 blur-3xl" />
       </div>
 
       <div className="container relative z-10 py-10">
-        <header className="flex items-center justify-between">
+        {/* Top bar */}
+        <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-sm font-bold text-white">
               A
@@ -115,146 +157,123 @@ export default function AgentDashboard() {
               Autonomous AI Creator
             </Badge>
           </div>
-          <Badge variant="outline" className="gap-1.5 text-xs">
-            <Activity className="h-3 w-3" /> {data?.initialized ? 'Persona Active' : 'Not Initialized'}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <SystemHealthPills health={overview?.systemHealth} />
+            <Badge variant="outline" className="gap-1.5 text-xs">
+              <Activity className="h-3 w-3" /> {agentStatus?.initialized ? 'Agent Active' : 'Not Initialized'}
+            </Badge>
+          </div>
         </header>
 
-        <section className="mx-auto mt-16 max-w-2xl text-center">
-          <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
-            <span className="bg-gradient-to-r from-indigo-400 via-purple-400 to-fuchsia-400 bg-clip-text text-transparent">
-              Autonomous AI Technology Correspondent
-            </span>
-          </h1>
-          <p className="mt-4 text-muted-foreground">
-            Axon independently discovers AI news, evaluates its significance, remembers everything it
-            has ever published, and writes editor-grade briefings — with no human in the loop.
-          </p>
+        {/* Persona hero */}
+        <section className="mx-auto mt-14 max-w-3xl">
+          {loadingOverview ? <CardSkeleton rows={1} /> : <PersonaHero persona={overview?.persona ?? null} />}
 
-          {!loadingStatus && !data?.initialized && (
-            <Button size="lg" className="mt-8 gap-2" onClick={handleInit} disabled={initializing}>
-              {initializing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
-              {initializing ? 'Initializing\u2026' : 'Initialize Agent'}
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            {!loadingStatus && !agentStatus?.initialized && (
+              <Button size="lg" className="gap-2" onClick={handleInit} disabled={initializing}>
+                {initializing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
+                {initializing ? 'Initializing\u2026' : 'Initialize Agent'}
+              </Button>
+            )}
+            <Button size="lg" variant="secondary" className="gap-2" onClick={handleRun} disabled={running}>
+              {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
+              {running ? 'Running\u2026' : 'Run Agent Now'}
             </Button>
-          )}
-        </section>
-
-        <section className="mx-auto mt-14 grid max-w-3xl grid-cols-1 gap-4 sm:grid-cols-3">
-          <Card className="border-border/60 bg-card/50 backdrop-blur">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm font-medium">
-                <Database className="h-4 w-4" /> Supabase
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <StatusPill ok={checks?.supabase === 'connected'} okLabel="Connected" missingLabel="Not connected" />
-              <p className="mt-2 text-xs text-muted-foreground">Persistent memory &amp; post history</p>
-            </CardContent>
-          </Card>
-          <Card className="border-border/60 bg-card/50 backdrop-blur">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm font-medium">
-                <Search className="h-4 w-4" /> Tavily
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <StatusPill ok={checks?.tavily === 'configured'} okLabel="Configured" missingLabel="Missing key" />
-              <p className="mt-2 text-xs text-muted-foreground">Real-time AI news discovery</p>
-            </CardContent>
-          </Card>
-          <Card className="border-border/60 bg-card/50 backdrop-blur">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm font-medium">
-                <Sparkles className="h-4 w-4" /> Claude Sonnet 4.5
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <StatusPill ok={checks?.llm === 'configured'} okLabel="Configured" missingLabel="Missing key" />
-              <p className="mt-2 text-xs text-muted-foreground">Evaluation &amp; content generation</p>
-            </CardContent>
-          </Card>
-        </section>
-
-        {persona && (
-          <section className="mx-auto mt-10 max-w-3xl">
-            <Card className="border-border/60 bg-card/50 backdrop-blur">
-              <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
-                <div>
-                  <CardTitle className="text-lg">
-                    {persona.name} <span className="font-normal text-muted-foreground">· {persona.tagline}</span>
-                  </CardTitle>
-                  <CardDescription className="mt-1.5">{persona.bio}</CardDescription>
-                </div>
-                <Button size="sm" variant="secondary" className="shrink-0 gap-2" onClick={handleRun} disabled={running}>
-                  {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-                  {running ? 'Running…' : 'Run Agent Now'}
-                </Button>
-              </CardHeader>
-              <CardContent>
-                <div className="flex flex-wrap gap-2">
-                  {persona.topics.map((topic) => (
-                    <Badge key={topic} variant="secondary" className="text-xs">
-                      {topic}
-                    </Badge>
-                  ))}
-                </div>
-                <Separator className="my-4" />
-                <div className="grid grid-cols-3 gap-4 text-center">
-                  <div>
-                    <div className="text-2xl font-semibold">{data?.stats.news_discovered ?? 0}</div>
-                    <div className="text-xs text-muted-foreground">News Discovered</div>
-                  </div>
-                  <div>
-                    <div className="text-2xl font-semibold">{data?.stats.posts_published ?? 0}</div>
-                    <div className="text-xs text-muted-foreground">Briefings Published</div>
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-center gap-1 text-sm font-semibold">
-                      <Clock className="h-4 w-4 text-muted-foreground" />
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {data?.last_run ? new Date(data.last_run.started_at).toLocaleString() : 'Never run'}
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </section>
-        )}
-
-        <section className="mx-auto mt-10 max-w-3xl">
-          <div className="mb-3 flex items-center gap-2 text-sm font-medium text-muted-foreground">
-            <Rss className="h-4 w-4" /> Published Briefings {posts.length > 0 && `(${posts.length})`}
+            <Button size="sm" variant="ghost" className="gap-2 text-muted-foreground" onClick={loadOverview}>
+              <RefreshCw className="h-3.5 w-3.5" /> Refresh
+            </Button>
           </div>
-          {posts.length > 0 ? (
-            <div className="space-y-3">
-              {posts.map((post) => (
-                <Card key={post.id} className="border-border/60 bg-card/50 backdrop-blur">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-base">{post.title}</CardTitle>
-                    <CardDescription className="text-xs">
-                      {new Date(post.created_at).toLocaleString()}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="whitespace-pre-wrap text-sm text-muted-foreground">{post.body}</p>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
+        </section>
+
+        {/* Scheduler + top-level stats */}
+        <section className="mx-auto mt-10 max-w-4xl">
+          {overviewError ? (
+            <ErrorState message={overviewError} />
           ) : (
-            <Card className="border-dashed border-border/60 bg-card/30">
-              <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-                <Rss className="h-8 w-8 text-muted-foreground/50" />
-                <p className="text-sm text-muted-foreground">
-                  {persona
-                    ? 'No briefings published yet. Click "Run Agent Now" to start a discovery cycle.'
-                    : 'Initialize the agent to get started.'}
-                </p>
-              </CardContent>
-            </Card>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Card className="border-border/60 bg-card/50 backdrop-blur">
+                <CardContent className="p-4">
+                  <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
+                    <Activity className="h-3.5 w-3.5" /> Scheduler
+                  </div>
+                  {scheduler ? (
+                    <>
+                      <StatusPill ok={scheduler.is_enabled} okLabel={scheduler.is_running ? 'Running now' : 'Enabled'} missingLabel="Disabled" />
+                      <p className="mt-1.5 text-[11px] text-muted-foreground">
+                        every {scheduler.interval_minutes}min \u00b7 next {timeUntil(scheduler.next_run_at)}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">Starting up\u2026</p>
+                  )}
+                </CardContent>
+              </Card>
+              <StatCard icon={Search} label="Topics pending" value={overview?.discovery.pending ?? 0} />
+              <StatCard
+                icon={Gavel}
+                label="Accepted / Rejected"
+                value={`${overview?.editorial.accepted ?? 0} / ${overview?.editorial.rejected ?? 0}`}
+              />
+              <StatCard icon={Rss} label="Published briefings" value={overview?.content.published ?? 0} />
+            </div>
           )}
         </section>
+
+        {/* Detail tabs */}
+        <section className="mx-auto mt-10 max-w-4xl">
+          <Tabs defaultValue="feed">
+            <TabsList className="grid w-full grid-cols-5">
+              <TabsTrigger value="feed" className="gap-1.5 text-xs">
+                <Rss className="h-3.5 w-3.5" /> Feed
+              </TabsTrigger>
+              <TabsTrigger value="discovery" className="gap-1.5 text-xs">
+                <Search className="h-3.5 w-3.5" /> Discovery
+              </TabsTrigger>
+              <TabsTrigger value="editorial" className="gap-1.5 text-xs">
+                <Gavel className="h-3.5 w-3.5" /> Editorial
+              </TabsTrigger>
+              <TabsTrigger value="memory" className="gap-1.5 text-xs">
+                <Brain className="h-3.5 w-3.5" /> Memory
+              </TabsTrigger>
+              <TabsTrigger value="activity" className="gap-1.5 text-xs">
+                <Activity className="h-3.5 w-3.5" /> Activity
+              </TabsTrigger>
+            </TabsList>
+
+            <div className="mt-4">
+              {loadingOverview ? (
+                <CardSkeleton rows={4} />
+              ) : overviewError ? (
+                <ErrorState message={overviewError} />
+              ) : (
+                overview && (
+                  <>
+                    <TabsContent value="feed">
+                      <FeedTab posts={overview.latestPosts} />
+                    </TabsContent>
+                    <TabsContent value="discovery">
+                      <DiscoveryTab discovery={overview.discovery} />
+                    </TabsContent>
+                    <TabsContent value="editorial">
+                      <EditorialTab editorial={overview.editorial} />
+                    </TabsContent>
+                    <TabsContent value="memory">
+                      <MemoryTab memory={overview.memory} />
+                    </TabsContent>
+                    <TabsContent value="activity">
+                      <TimelineTab timeline={overview.timeline} />
+                    </TabsContent>
+                  </>
+                )
+              )}
+            </div>
+          </Tabs>
+        </section>
+
+        <footer className="mx-auto mt-12 max-w-4xl pb-6 text-center text-xs text-muted-foreground/60">
+          Autonomous cycle: Discovery \u2192 Editorial Judgment \u2192 Memory Context \u2192 Content Generation \u2192 Publish. Auto-refreshes every 30s.
+        </footer>
       </div>
     </main>
   );
