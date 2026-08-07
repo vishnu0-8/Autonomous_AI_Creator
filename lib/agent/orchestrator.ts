@@ -2,11 +2,11 @@ import 'server-only';
 
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { getActivePersona } from '@/lib/agent/persona';
-import { discoverNews } from '@/lib/agent/discover';
+import { discoverNews, type DiscoveredCandidate } from '@/lib/agent/discover';
 import { isUrlAlreadySeen, recordNewsItem, getRecentMemoryContext } from '@/lib/agent/memory';
 import { evaluateCandidate } from '@/lib/agent/evaluate';
 import { generatePost } from '@/lib/agent/generate';
-import type { AgentRun } from '@/lib/types';
+import type { AgentRun, Evaluation } from '@/lib/types';
 
 export interface FullCyclePostSummary {
   title: string;
@@ -22,12 +22,25 @@ export interface FullCycleResult {
   posts: FullCyclePostSummary[];
 }
 
+function meetsPublishThreshold(persona: { min_relevance_score: number; min_novelty_score: number }, evaluation: Evaluation): boolean {
+  return (
+    evaluation.decision === 'keep' &&
+    (evaluation.relevance_score ?? 0) >= persona.min_relevance_score &&
+    (evaluation.novelty_score ?? 0) >= persona.min_novelty_score
+  );
+}
+
 /**
  * The complete autonomous cycle: discover (Tavily) -> dedupe against memory ->
- * evaluate (Claude) -> generate + publish (Claude) for anything that clears
- * the persona's thresholds. Every stage's progress is persisted to
- * `agent_runs` so a run is auditable and safely resumable/idempotent even if
- * a single invocation is interrupted.
+ * evaluate (Claude, in parallel) -> generate + publish (Claude, in parallel)
+ * for anything that clears the persona's thresholds. Every stage's progress
+ * is persisted to `agent_runs` so a run is auditable and safely resumable.
+ *
+ * Evaluation and generation are parallelized across candidates (Promise.allSettled)
+ * rather than run sequentially: with N candidates, wall-clock time is roughly
+ * max(single Claude call) instead of N * (single Claude call), which keeps a
+ * typical run well under common gateway timeouts. A single candidate's failure
+ * never aborts the rest of the run.
  */
 export async function runFullCycle(): Promise<FullCycleResult> {
   const supabase = getSupabaseAdmin();
@@ -48,18 +61,17 @@ export async function runFullCycle(): Promise<FullCycleResult> {
   }
 
   const runId = (run as AgentRun).id;
-  const posts: FullCyclePostSummary[] = [];
   let discoveredCount = 0;
   let publishedCount = 0;
 
   try {
     const candidates = await discoverNews(persona);
 
+    // Phase 1: dedupe + record (sequential, but cheap DB-only operations).
+    const newCandidates: Array<{ candidate: DiscoveredCandidate; newsItemId: string }> = [];
     for (const candidate of candidates) {
       const alreadySeen = await isUrlAlreadySeen(candidate.url);
       if (alreadySeen) continue;
-
-      discoveredCount += 1;
 
       const newsItem = await recordNewsItem({
         canonical_url: candidate.url,
@@ -70,20 +82,44 @@ export async function runFullCycle(): Promise<FullCycleResult> {
         topics: persona.topics,
       });
 
-      const memory = await getRecentMemoryContext();
-      const evaluation = await evaluateCandidate(persona, candidate, memory, newsItem.id);
-
-      const meetsThreshold =
-        evaluation.decision === 'keep' &&
-        (evaluation.relevance_score ?? 0) >= persona.min_relevance_score &&
-        (evaluation.novelty_score ?? 0) >= persona.min_novelty_score;
-
-      if (meetsThreshold) {
-        const post = await generatePost(persona, candidate, newsItem.id);
-        publishedCount += 1;
-        posts.push({ title: post.title, body: post.body, source_url: candidate.url });
-      }
+      newCandidates.push({ candidate, newsItemId: newsItem.id });
     }
+
+    discoveredCount = newCandidates.length;
+
+    // Phase 2: evaluate all new candidates concurrently against one shared memory snapshot.
+    const memory = discoveredCount > 0 ? await getRecentMemoryContext() : { recentSeenTitles: [], recentPublishedTitles: [] };
+
+    const evaluationSettled = await Promise.allSettled(
+      newCandidates.map(({ candidate, newsItemId }) => evaluateCandidate(persona, candidate, memory, newsItemId))
+    );
+
+    const toPublish: Array<{ candidate: DiscoveredCandidate; newsItemId: string }> = [];
+    evaluationSettled.forEach((result, idx) => {
+      if (result.status === 'rejected') {
+        console.error(`Evaluation failed for ${newCandidates[idx].candidate.url}:`, result.reason);
+        return;
+      }
+      if (meetsPublishThreshold(persona, result.value)) {
+        toPublish.push(newCandidates[idx]);
+      }
+    });
+
+    // Phase 3: generate + publish concurrently for everything that cleared the bar.
+    const generationSettled = await Promise.allSettled(
+      toPublish.map(({ candidate, newsItemId }) => generatePost(persona, candidate, newsItemId))
+    );
+
+    const posts: FullCyclePostSummary[] = [];
+    generationSettled.forEach((result, idx) => {
+      if (result.status === 'rejected') {
+        console.error(`Generation failed for ${toPublish[idx].candidate.url}:`, result.reason);
+        return;
+      }
+      posts.push({ title: result.value.title, body: result.value.body, source_url: toPublish[idx].candidate.url });
+    });
+
+    publishedCount = posts.length;
 
     await supabase
       .from('agent_runs')
