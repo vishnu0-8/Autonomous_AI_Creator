@@ -2,7 +2,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import { UserMessage } from 'emergentintegrations';
-import { createAgentChat, extractJsonObject } from '@/lib/llm/claude';
+import { createAgentChat, extractJsonObject, sendWithRetry } from '@/lib/llm/claude';
 import { PersonaEngine } from '@/lib/editorial/persona-engine';
 import { EditorialScorer } from '@/lib/editorial/editorial-scorer';
 import type { EditorialJudgment, EditorialPersona, JudgeableTopic, RejectionCategory } from '@/lib/editorial/types';
@@ -137,7 +137,7 @@ Respond with exactly this JSON shape and nothing else:
 {"novelty_score":number,"technical_depth_score":number,"educational_value_score":number,"community_interest_score":number,"research_importance_score":number,"decision":"accept"|"reject","reason":string,"confidence":number,"rejection_category":string|null}`;
 
     const chat = createAgentChat(`editorial-${topic.id}`, systemPrompt);
-    const raw = await chat.sendMessage(new UserMessage({ text: userPrompt }));
+    const raw = await sendWithRetry(chat, new UserMessage({ text: userPrompt }));
     const llmResult = LlmJudgmentSchema.parse(JSON.parse(extractJsonObject(raw)));
 
     const scores = this.scorer.computeOverallScore(llmResult, {

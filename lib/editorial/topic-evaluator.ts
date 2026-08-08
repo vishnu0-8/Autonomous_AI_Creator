@@ -1,9 +1,14 @@
 import 'server-only';
 
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
+import { mapWithConcurrency } from '@/lib/llm/claude';
 import { PersonaEngine } from '@/lib/editorial/persona-engine';
 import { EditorialEngine } from '@/lib/editorial/editorial-engine';
 import type { EditorialJudgment, JudgeableTopic } from '@/lib/editorial/types';
+
+// Cap simultaneous Claude calls: the Emergent proxy's concurrency limit is strict
+// enough that firing all pending topics at once caused most to be dropped with 429s.
+const JUDGMENT_CONCURRENCY = 3;
 
 function titleFingerprint(title: string): string {
   return title
@@ -60,8 +65,8 @@ export class TopicEvaluator {
 
     const recentFingerprints = await this.loadRecentJudgedFingerprints(persona.id);
 
-    const settled = await Promise.allSettled(
-      topics.map((topic) => this.editorialEngine.judgeTopic(topic, persona, recentFingerprints))
+    const settled = await mapWithConcurrency(topics, JUDGMENT_CONCURRENCY, (topic) =>
+      this.editorialEngine.judgeTopic(topic, persona, recentFingerprints)
     );
 
     const judgmentsToInsert: Array<Omit<EditorialJudgment, 'id' | 'judged_at'>> = [];

@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -178,6 +179,12 @@ export function FeedTab({ posts }: { posts: FeedPost[] }) {
 }
 
 export function DiscoveryTab({ discovery }: { discovery: DashboardOverview['discovery'] }) {
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
+
+  const visibleTopics = activeCategory
+    ? discovery.recentTopics.filter((topic) => topic.category === activeCategory)
+    : discovery.recentTopics;
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-3 gap-3">
@@ -188,18 +195,40 @@ export function DiscoveryTab({ discovery }: { discovery: DashboardOverview['disc
       {discovery.byCategory.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {discovery.byCategory.map((c: ThemeCount) => (
-            <Badge key={c.category} variant="outline" className="text-xs">
-              {c.category} \u00b7 {c.count}
-            </Badge>
+            <button
+              key={c.category}
+              type="button"
+              onClick={() => setActiveCategory((current) => (current === c.category ? null : c.category))}
+              className="focus:outline-none"
+            >
+              <Badge
+                variant={activeCategory === c.category ? 'default' : 'outline'}
+                className="cursor-pointer text-xs transition-colors hover:border-primary/60"
+              >
+                {c.category} \u00b7 {c.count}
+              </Badge>
+            </button>
           ))}
+          {activeCategory && (
+            <button
+              type="button"
+              onClick={() => setActiveCategory(null)}
+              className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+            >
+              Clear filter
+            </button>
+          )}
         </div>
       )}
       <Separator />
-      {discovery.recentTopics.length === 0 ? (
-        <EmptyState icon={Search} message="No topics discovered yet." />
+      {visibleTopics.length === 0 ? (
+        <EmptyState
+          icon={Search}
+          message={activeCategory ? `No topics in "${activeCategory}" right now.` : 'No topics discovered yet.'}
+        />
       ) : (
         <div className="space-y-2">
-          {discovery.recentTopics.map((topic: DiscoveryTopic, i: number) => (
+          {visibleTopics.map((topic: DiscoveryTopic, i: number) => (
             <AnimatedCard key={`${topic.title}-${i}`} delay={i * 0.03}>
               <div className="flex items-center justify-between gap-3 rounded-lg border border-border/50 bg-card/30 p-3">
                 <div className="min-w-0">

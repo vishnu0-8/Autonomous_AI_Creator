@@ -2,7 +2,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import { UserMessage } from 'emergentintegrations';
-import { createAgentChat, extractJsonObject, CLAUDE_MODEL_ID } from '@/lib/llm/claude';
+import { createAgentChat, extractJsonObject, CLAUDE_MODEL_ID, sendWithRetry, mapWithConcurrency } from '@/lib/llm/claude';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { PersonaEngine } from '@/lib/editorial/persona-engine';
 import { MemoryService } from '@/lib/memory/memory-service';
@@ -32,6 +32,9 @@ const GeneratedPostSchema = z.object({
 const MIN_CHARS = 280;
 const MAX_CHARS = 600;
 
+// Same concurrency cap rationale as TopicEvaluator - avoids a 429 burst against the LLM proxy.
+const GENERATION_CONCURRENCY = 3;
+
 /**
  * ContentGenerationEngine \u2014 turns editorially-accepted topics (editorial_judgments where
  * decision='accept') into publish-ready posts. Uses the existing Claude Sonnet 4.5 wrapper
@@ -57,8 +60,8 @@ export class ContentGenerationEngine {
     const context = await this.memoryService.loadContext(persona.interests);
     const memoryPromptBlock = this.memoryService.buildPromptContext(context);
 
-    const settled = await Promise.allSettled(
-      topics.map((topic) => this.generateOne(topic, persona, memoryPromptBlock))
+    const settled = await mapWithConcurrency(topics, GENERATION_CONCURRENCY, (topic) =>
+      this.generateOne(topic, persona, memoryPromptBlock)
     );
 
     const results: GeneratedPostRecord[] = [];
@@ -153,7 +156,7 @@ Respond with exactly this JSON shape and nothing else:
 {"text": string, "rationale": string}`;
 
     const chat = createAgentChat(`content-${topic.news_item_id}`, systemPrompt);
-    const raw = await chat.sendMessage(new UserMessage({ text: userPrompt }));
+    const raw = await sendWithRetry(chat, new UserMessage({ text: userPrompt }));
     const parsed = GeneratedPostSchema.parse(JSON.parse(extractJsonObject(raw)));
 
     const withinLength = parsed.text.length >= MIN_CHARS && parsed.text.length <= MAX_CHARS;
