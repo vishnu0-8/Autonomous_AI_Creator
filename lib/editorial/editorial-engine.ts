@@ -26,7 +26,7 @@ const LlmJudgmentSchema = z.object({
   decision: z.enum(['accept', 'reject']),
   reason: z.string(),
   confidence: z.number().min(0).max(100),
-  rejection_category: z.enum(REJECTION_CATEGORIES).nullable().optional(),
+  rejection_category: z.enum(REJECTION_CATEGORIES).nullable().default(null),
 });
 
 // Deterministic, zero-LLM-cost pre-checks that map directly to explicit rejection rules.
